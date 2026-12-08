@@ -1,0 +1,6 @@
+{
+  "name": "ZY TALK LOCAL",
+  "description": "Plataforma privada de mensajería, archivos, llamadas de voz y videollamadas locales (LAN) sin conexión a Internet.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": []
+}

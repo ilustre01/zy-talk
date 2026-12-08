@@ -1,0 +1,27 @@
+name: zytalk_local_client
+description: Cliente multiplataforma ZY TALK LOCAL (Android, Windows, Tablets y Android TV / Google TV) 100% LAN.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  web_socket_channel: ^3.0.1
+  livekit_client: ^2.3.0
+  multicast_dns: ^0.3.2+7
+  mobile_scanner: ^6.0.2
+  file_picker: ^8.1.4
+  shared_preferences: ^2.3.3
+  flutter_local_notifications: ^18.0.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
