@@ -1,0 +1,139 @@
+name: Build ZY TALK LOCAL clients
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "clients/flutter_app/**"
+      - "deploy/windows/**"
+      - "deploy/scripts/build-clients.ps1"
+      - "deploy/docs/COMPILAR_APK_EXE.md"
+      - ".github/workflows/build-apps.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zy-talk-local-builds-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-apk:
+    name: Build Android APK
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: flutter-actions/setup-flutter@v4
+        with:
+          channel: stable
+          version: latest
+          cache: true
+
+      - name: Generate Android platform project
+        working-directory: clients/flutter_app
+        run: flutter create --no-pub --platforms=android --org com.ilustre --project-name zytalk_local_client .
+
+      - name: Prepare LAN and Android TV permissions
+        working-directory: clients/flutter_app
+        run: python3 tool/prepare_android_manifest.py
+
+      - name: Resolve Flutter dependencies
+        working-directory: clients/flutter_app
+        run: flutter pub get
+
+      - name: Build release APK
+        working-directory: clients/flutter_app
+        run: flutter build apk --release
+
+      - name: Verify APK
+        run: test -s clients/flutter_app/build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: zy-talk-android-apk
+          path: clients/flutter_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  windows-installer:
+    name: Build Windows desktop installer
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Flutter
+        uses: flutter-actions/setup-flutter@v4
+        with:
+          channel: stable
+          version: latest
+          cache: true
+
+      - name: Generate Windows platform project
+        working-directory: clients/flutter_app
+        run: flutter create --no-pub --platforms=windows --org com.ilustre --project-name zytalk_local_client .
+
+      - name: Resolve Flutter dependencies
+        working-directory: clients/flutter_app
+        run: flutter pub get
+
+      - name: Build Windows release
+        working-directory: clients/flutter_app
+        run: flutter build windows --release
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Package installer and portable build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $releaseDir = Join-Path $env:GITHUB_WORKSPACE "clients/flutter_app/build/windows/x64/runner/Release"
+          $exe = Join-Path $releaseDir "zytalk_local_client.exe"
+          $outputDir = Join-Path $env:GITHUB_WORKSPACE "artifacts"
+          $issFile = Join-Path $env:GITHUB_WORKSPACE "deploy/windows/zytalk-local.iss"
+
+          if (-not (Test-Path $exe)) {
+            throw "No se encontró el ejecutable Flutter: $exe"
+          }
+
+          New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
+          $programFilesX86 = [Environment]::GetFolderPath("ProgramFilesX86")
+          $programFiles = [Environment]::GetFolderPath("ProgramFiles")
+          $iscc = Get-ChildItem -Path @($programFilesX86, $programFiles) -Filter "ISCC.exe" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) {
+            throw "No se encontró ISCC.exe después de instalar Inno Setup."
+          }
+
+          & $iscc.FullName "/DSourceDir=$releaseDir" "/DOutputDir=$outputDir" "/DAppVersion=1.0.0" $issFile
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup falló con código $LASTEXITCODE."
+          }
+
+          Compress-Archive -Path (Join-Path $releaseDir "*") -DestinationPath (Join-Path $outputDir "ZY-TALK-LOCAL-Windows-Portable.zip") -Force
+
+          $setup = Join-Path $outputDir "ZY-TALK-LOCAL-Setup-1.0.0-x64.exe"
+          if (-not (Test-Path $setup)) {
+            throw "No se generó el instalador Windows."
+          }
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: zy-talk-windows-installer
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 30
