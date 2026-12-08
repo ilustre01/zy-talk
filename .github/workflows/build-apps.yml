@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: zy-talk-local-builds-\${{ github.ref }}
+  group: zy-talk-local-builds-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
