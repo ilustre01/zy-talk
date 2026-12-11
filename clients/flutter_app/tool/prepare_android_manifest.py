@@ -28,8 +28,8 @@ permissions = [
     '    <uses-feature android:name="android.software.leanback" android:required="false" />',
 ]
 for line in permissions:
-    match = re.search(r'android:name="' + re.escape(line.split('android:name="', 1)[1].split('"', 1)[0]) + r'"', text)
-    if not match:
+    permission_name = line.split('android:name="', 1)[1].split('"', 1)[0]
+    if not re.search(r'android:name="' + re.escape(permission_name) + r'"', text):
         text = text[:root.end()] + "\n" + line + text[root.end():]
 
 app = re.search(r"<application\b", text)
@@ -52,8 +52,7 @@ if "android.intent.category.LEANBACK_LAUNCHER" not in text:
 
 manifest.write_text(text, encoding="utf-8")
 
-# Flutter notifications needs core library desugaring. Some current AndroidX
-# dependencies also require Android API 36 at compile time.
+# AndroidX requires compileSdk 36. flutter_local_notifications also uses desugaring.
 kts = project / "android" / "app" / "build.gradle.kts"
 groovy = project / "android" / "app" / "build.gradle"
 gradle = kts if kts.is_file() else groovy
@@ -125,5 +124,32 @@ else:
             g = g[:dep_block.end()] + "\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'" + g[dep_block.end():]
 
 gradle.write_text(g, encoding="utf-8")
+
+# Add a Google-hosted Maven Central mirror before the public central endpoints.
+# This reduces the chance of release builds failing on temporary HTTP 429 limits.
+settings_kts = project / "android" / "settings.gradle.kts"
+settings_groovy = project / "android" / "settings.gradle"
+settings = settings_kts if settings_kts.is_file() else settings_groovy
+if not settings.is_file():
+    raise SystemExit("No se encontró android/settings.gradle(.kts) para configurar los repositorios Maven.")
+
+settings_text = settings.read_text(encoding="utf-8")
+mirror_url = "https://maven-central.storage-download.googleapis.com/maven2/"
+if mirror_url not in settings_text:
+    if settings.suffix == ".kts":
+        mirror_line = f'        maven {{ url = uri("{mirror_url}") }}'
+    else:
+        mirror_line = f'        maven {{ url "{mirror_url}" }}'
+
+    repository_pattern = re.compile(r"(repositories\s*\{)")
+    settings_text, count = repository_pattern.subn(
+        lambda match: match.group(1) + "\n" + mirror_line,
+        settings_text
+    )
+    if count == 0:
+        raise SystemExit("No se encontraron bloques repositories en android/settings.gradle.")
+    settings.write_text(settings_text, encoding="utf-8")
+
 print(f"Manifest Android preparado: {manifest}")
-print(f"compileSdk 36 y core library desugaring configurados en: {gradle}")
+print(f"compileSdk 36 y desugaring configurados: {gradle}")
+print(f"Mirror Maven Central configurado: {settings}")
