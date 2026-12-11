@@ -7,9 +7,16 @@ on:
       - main
     paths:
       - "clients/flutter_app/**"
-      - "deploy/windows/**"
-      - "deploy/scripts/build-clients.ps1"
-      - "deploy/docs/COMPILAR_APK_EXE.md"
+      - "deploy/**"
+      - "server/**"
+      - "server.ts"
+      - "src/**"
+      - "package.json"
+      - "index.html"
+      - "vite.config.ts"
+      - "tsconfig.json"
+      - "metadata.json"
+      - ".env.example"
       - ".github/workflows/build-apps.yml"
 
 permissions:
@@ -64,9 +71,33 @@ jobs:
         working-directory: clients/flutter_app
         run: flutter pub get
 
-      - name: Build release APK
+      - name: Build release APK (retry Maven Central HTTP 429)
         working-directory: clients/flutter_app
-        run: flutter build apk --release
+        shell: bash
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3 4; do
+            log_file="$RUNNER_TEMP/zytalk-apk-build-$attempt.log"
+            echo "Compilación Android, intento $attempt de 4..."
+            flutter build apk --release 2>&1 | tee "$log_file"
+            build_status=${PIPESTATUS[0]}
+            if [ "$build_status" -eq 0 ]; then
+              exit 0
+            fi
+
+            if ! grep -Eiq 'HTTP 429|status code 429|Too Many Requests|rate limit' "$log_file"; then
+              exit "$build_status"
+            fi
+
+            if [ "$attempt" -eq 4 ]; then
+              echo "Maven Central continúa limitando las solicitudes después de 4 intentos."
+              exit "$build_status"
+            fi
+
+            delay=$((attempt * 45))
+            echo "Maven Central devolvió HTTP 429. Reintentando en $delay segundos..."
+            sleep "$delay"
+          done
 
       - name: Verify APK
         run: test -s clients/flutter_app/build/app/outputs/flutter-apk/app-release.apk
@@ -76,6 +107,74 @@ jobs:
         with:
           name: zy-talk-android-apk
           path: clients/flutter_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+
+  server-package:
+    name: Package ZY TALK LOCAL Windows server
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Assemble complete server deployment folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ZY-TALK-LOCAL-SERVER"
+          mkdir -p "$stage" "$GITHUB_WORKSPACE/artifacts"
+
+          for item in package.json server.ts server src deploy index.html vite.config.ts tsconfig.json metadata.json .env.example; do
+            cp -a "$item" "$stage/"
+          done
+
+          cat > "$stage/LEEME-INSTALACION.txt" <<'EOF'
+          ZY TALK LOCAL — PAQUETE DEL SERVIDOR WINDOWS
+          
+          Este paquete incluye el backend, la interfaz web, Dockerfile, Docker Compose,
+          configuración LAN y scripts PowerShell de instalación, inicio, parada,
+          comprobación de salud y copias de seguridad.
+          
+          REQUISITO PREVIO
+          Instala Docker Desktop para Windows con el backend WSL 2 y reinicia Windows.
+          Abre Docker Desktop y espera a que el motor indique que está iniciado.
+          
+          INSTALACIÓN
+          1. Extrae la carpeta ZY-TALK-LOCAL-SERVER en el PC que será el servidor.
+          2. Abre PowerShell como Administrador en esa carpeta.
+          3. Ejecuta:
+             Set-ExecutionPolicy -Scope Process Bypass -Force
+             .\deploy\scripts\install.ps1
+          4. El script genera secretos locales en deploy\.env, detecta la IP LAN,
+             prepara el Firewall y construye/inicia los servicios.
+          
+          ACCESO
+          Desde el PC servidor: http://127.0.0.1
+          Desde otro dispositivo de la misma red: http://IP-LAN-DEL-SERVIDOR
+          Panel administrativo: http://IP-LAN-DEL-SERVIDOR:8080
+          
+          ADMINISTRACIÓN
+          Inicio: .\deploy\scripts\start.ps1
+          Parada: .\deploy\scripts\stop.ps1
+          Salud: .\deploy\scripts\health-check.ps1
+          Registros: docker compose --env-file .env logs --tail=100
+          Los datos principales del servidor se conservan en el volumen Docker zytalk_data.
+          
+          IMPORTANTE
+          Este ZIP es el servidor, no el cliente de Windows ni el APK Android.
+          Docker Desktop se instala por separado y no está incluido en el paquete.
+          No elimines los volúmenes Docker al actualizar, ya que contienen los datos.
+          EOF
+
+          (cd "$RUNNER_TEMP" && zip -qr "$GITHUB_WORKSPACE/artifacts/ZY-TALK-LOCAL-SERVER.zip" ZY-TALK-LOCAL-SERVER)
+          test -s "$GITHUB_WORKSPACE/artifacts/ZY-TALK-LOCAL-SERVER.zip"
+
+      - name: Upload Windows server package
+        uses: actions/upload-artifact@v4
+        with:
+          name: zy-talk-windows-server
+          path: artifacts/ZY-TALK-LOCAL-SERVER.zip
           if-no-files-found: error
           retention-days: 30
 
