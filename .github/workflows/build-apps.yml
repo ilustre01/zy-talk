@@ -86,6 +86,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Install unzip for Flutter SDK extraction
+        shell: pwsh
+        run: choco install unzip --yes --no-progress
+
       - name: Set up Flutter
         uses: flutter-actions/setup-flutter@v4
         with:
