@@ -61,6 +61,7 @@ services:
     image: coturn/coturn:latest
     container_name: zytalk_coturn
     restart: unless-stopped
+    command: ["-c", "/etc/coturn/turnserver.conf"]
     network_mode: host
     volumes:
       - ./coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
@@ -84,6 +85,7 @@ services:
       ZY_LIVEKIT_API_KEY: ${ZY_LIVEKIT_API_KEY:-}
       ZY_LIVEKIT_API_SECRET: ${ZY_LIVEKIT_API_SECRET:-}
     volumes:
+      - zytalk_data:/app/data
       - zytalk_uploads:/app/data/uploads
       - zytalk_backups:/app/data/backups
     networks:
@@ -118,5 +120,6 @@ volumes:
   pg_data:
   redis_data:
   minio_data:
+  zytalk_data:
   zytalk_uploads:
   zytalk_backups:
