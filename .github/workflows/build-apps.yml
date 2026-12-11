@@ -178,6 +178,37 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+
+  server-image-check:
+    name: Verify the Windows server container image
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Build production server image
+        run: docker build --pull -f deploy/Dockerfile.server -t zytalk-local-server:ci .
+
+      - name: Smoke test HTTP server startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name zytalk-server-smoke -p 3000:3000 -e NODE_ENV=production -e PORT=3000 -e ZY_TOKEN_SECRET=ci-only-test-secret zytalk-local-server:ci
+          cleanup() { docker rm -f zytalk-server-smoke >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:3000/api/server/info >/tmp/zytalk-server-health.json; then
+              cat /tmp/zytalk-server-health.json
+              exit 0
+            fi
+            sleep 2
+          done
+
+          docker logs zytalk-server-smoke
+          echo "El servidor no respondió al endpoint /api/server/info."
+          exit 1
+
   windows-installer:
     name: Build Windows desktop installer
     runs-on: windows-2022
