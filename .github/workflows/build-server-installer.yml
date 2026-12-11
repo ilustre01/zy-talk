@@ -1,3 +1,4 @@
+# Dedicated workflow: builds only the server installer, without rebuilding the Android or desktop clients.
 name: Build ZY TALK LOCAL Server EXE
 
 on:
