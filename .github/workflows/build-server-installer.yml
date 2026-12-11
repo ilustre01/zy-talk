@@ -99,12 +99,19 @@ jobs:
 
           $programFilesX86 = [Environment]::GetFolderPath("ProgramFilesX86")
           $programFiles = [Environment]::GetFolderPath("ProgramFiles")
-          $iscc = Get-ChildItem -Path @($programFilesX86, $programFiles) -Filter "ISCC.exe" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $iscc) {
-            throw "No se encontró ISCC.exe después de instalar Inno Setup."
+          $isccPath = Join-Path $programFilesX86 "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $isccPath)) {
+            $isccPath = Join-Path $programFiles "Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $isccPath)) {
+            $isccCommand = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
+            if ($isccCommand) { $isccPath = $isccCommand.Source }
+          }
+          if (-not (Test-Path $isccPath)) {
+            throw "No se encontró ISCC.exe en la instalación de Inno Setup."
           }
 
-          & $iscc.FullName "/DSourceDir=$stage" "/DOutputDir=$outputDir" "/DAppVersion=1.0.0" $issFile
+          & $isccPath "/DSourceDir=$stage" "/DOutputDir=$outputDir" "/DAppVersion=1.0.0" $issFile
           if ($LASTEXITCODE -ne 0) {
             throw "La compilación del instalador del servidor falló con código $LASTEXITCODE."
           }
