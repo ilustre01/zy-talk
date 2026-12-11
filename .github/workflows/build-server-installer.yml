@@ -1,0 +1,125 @@
+name: Build ZY TALK LOCAL Server EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "deploy/**"
+      - "server/**"
+      - "server.ts"
+      - "src/**"
+      - "package.json"
+      - "index.html"
+      - "vite.config.ts"
+      - "tsconfig.json"
+      - "metadata.json"
+      - ".env.example"
+      - ".github/workflows/build-server-installer.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zy-talk-server-installer-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-server-exe:
+    name: Build Windows server installer EXE
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Assemble server installer payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $workspace = $env:GITHUB_WORKSPACE
+          $stage = Join-Path $env:RUNNER_TEMP "ZY-TALK-LOCAL-SERVER"
+          $outputDir = Join-Path $workspace "artifacts"
+          New-Item -ItemType Directory -Force -Path $stage, $outputDir | Out-Null
+
+          $items = @("package.json", "server.ts", "server", "src", "deploy", "clients", "index.html", "vite.config.ts", "tsconfig.json", "metadata.json", ".env.example")
+          foreach ($item in $items) {
+            $source = Join-Path $workspace $item
+            if (-not (Test-Path $source)) {
+              throw "Falta un componente del servidor: $item"
+            }
+            Copy-Item -Path $source -Destination $stage -Recurse -Force
+          }
+
+          @'
+          ZY TALK LOCAL SERVER — INSTALADOR WINDOWS
+          
+          Este EXE instala el servidor local, configura el Firewall, genera secretos,
+          detecta la IP LAN e inicia los servicios. También registra el inicio automático
+          de Windows y crea accesos directos para abrir la aplicación y el panel.
+          
+          REQUISITO DEL SISTEMA
+          Docker Desktop para Windows debe estar instalado con WSL 2 y abierto antes
+          de instalar. El motor de Docker debe aparecer como iniciado. Docker Desktop
+          no se incluye dentro del instalador porque es un componente independiente.
+          No requiere XAMPP ni MySQL de XAMPP.
+          
+          INSTALACIÓN
+          1. Ejecuta este EXE como administrador.
+          2. Sigue los pasos del asistente.
+          3. El instalador configura e inicia automáticamente ZY TALK LOCAL.
+          
+          ACCESO
+          En el PC servidor: http://127.0.0.1
+          Desde otros equipos de la misma red: http://IP-LAN-DEL-SERVIDOR
+          Panel administrativo: http://IP-LAN-DEL-SERVIDOR:8080
+          
+          DATOS Y DESINSTALACIÓN
+          La base de datos principal, los archivos y las copias se guardan en volúmenes
+          persistentes de Docker. Al desinstalar, el servidor se detiene y se elimina
+          el inicio automático, pero los volúmenes de datos no se borran.
+          
+          REGISTRO DE INSTALACIÓN
+          C:\ProgramData\ZY TALK LOCAL Server\logs\instalacion.log
+          '@ | Set-Content -Path (Join-Path $stage "LEEME-INSTALACION.txt") -Encoding UTF8
+
+      - name: Compile server EXE installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $workspace = $env:GITHUB_WORKSPACE
+          $stage = Join-Path $env:RUNNER_TEMP "ZY-TALK-LOCAL-SERVER"
+          $outputDir = Join-Path $workspace "artifacts"
+          $issFile = Join-Path $workspace "deploy/windows/zytalk-server.iss"
+
+          $programFilesX86 = [Environment]::GetFolderPath("ProgramFilesX86")
+          $programFiles = [Environment]::GetFolderPath("ProgramFiles")
+          $iscc = Get-ChildItem -Path @($programFilesX86, $programFiles) -Filter "ISCC.exe" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) {
+            throw "No se encontró ISCC.exe después de instalar Inno Setup."
+          }
+
+          & $iscc.FullName "/DSourceDir=$stage" "/DOutputDir=$outputDir" "/DAppVersion=1.0.0" $issFile
+          if ($LASTEXITCODE -ne 0) {
+            throw "La compilación del instalador del servidor falló con código $LASTEXITCODE."
+          }
+
+          $setup = Join-Path $outputDir "ZY-TALK-LOCAL-SERVER-Setup-1.0.0-x64.exe"
+          if (-not (Test-Path $setup)) {
+            throw "No se generó el EXE del servidor."
+          }
+          if ((Get-Item $setup).Length -lt 1000000) {
+            throw "El EXE del servidor parece incompleto."
+          }
+
+      - name: Upload server EXE installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: zy-talk-windows-server-installer
+          path: artifacts/ZY-TALK-LOCAL-SERVER-Setup-1.0.0-x64.exe
+          if-no-files-found: error
+          retention-days: 30
