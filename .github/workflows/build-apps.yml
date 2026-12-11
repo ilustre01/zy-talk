@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: zy-talk-local-builds-${{ github.ref }}
+  group: zy-talk-local-builds-\${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -39,6 +39,18 @@ jobs:
           channel: stable
           version: latest
           cache: true
+
+      - name: Install Android API 36
+        shell: bash
+        run: |
+          set -e
+          SDK_ROOT="\${ANDROID_SDK_ROOT:-\${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="\${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platforms;android-36"
 
       - name: Generate Android platform project
         working-directory: clients/flutter_app
