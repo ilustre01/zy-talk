@@ -1,24 +1,70 @@
-# Guía de Instalación en PC Windows (Servidor LAN ZY TALK LOCAL)
+# Instalación del servidor ZY TALK LOCAL en Windows
 
-## Requisitos previos
-- PC con Windows 10/11 Pro o Windows Server conectado al router por Ethernet.
-- Docker Desktop para Windows (con WSL2) instalado previamente.
-- Node.js 22 LTS (solo si se ejecuta el modo directo sin Docker).
+Este paquete es el **servidor**. No es el cliente de escritorio ni la APK Android.
 
-## Instalación rápida con Docker Compose
-1. Copia o descarga la carpeta `deploy/` en `C:\zytalk-local\deploy`.
-2. Abre PowerShell como **Administrador** y ejecuta:
+## Requisitos
+
+- Windows 10/11 de 64 bits.
+- Docker Desktop instalado y abierto, con el motor Docker iniciado.
+- WSL 2 habilitado en Docker Desktop.
+- El PC conectado a la misma red local que los teléfonos, tablets y otros equipos.
+
+Docker Desktop se instala por separado; no se incluye dentro del ZIP de ZY TALK LOCAL.
+
+## Instalación desde el paquete del servidor
+
+1. Descarga `ZY-TALK-LOCAL-SERVER.zip` desde el artefacto **zy-talk-windows-server** de GitHub Actions.
+2. Extrae toda la carpeta `ZY-TALK-LOCAL-SERVER`, por ejemplo en `C:\ZY-TALK-LOCAL-SERVER`.
+3. Abre PowerShell como **Administrador**.
+4. Entra en la carpeta extraída y ejecuta:
+
    ```powershell
-   Set-ExecutionPolicy Bypass -Scope Process -Force
+   Set-ExecutionPolicy -Scope Process Bypass -Force
    .\deploy\scripts\install.ps1
    ```
-3. El script:
-   - Detecta tu IP Ethernet local (ejemplo `192.168.1.100`).
-   - Genera secretos criptográficos locales en `deploy\.env` (sin valores fijos en el código).
-   - Abre los puertos internos en el Firewall de Windows únicamente para el perfil de red privada.
-   - Registra la tarea programada `ZY_TALK_LOCAL_AutoStart` para iniciar al encender el PC.
-   - Levanta PostgreSQL, Redis, MinIO, LiveKit, Coturn, Backend y Nginx.
 
-## Primer acceso administrativo
-- Abre en cualquier navegador de la red local: `http://192.168.1.100:8080`
-- En la pestaña **Panel Admin**, reclama tu contraseña maestra inicial o define `ZY_ADMIN_PASSCODE` en `.env`.
+5. El instalador comprueba Docker y Docker Compose, crea `deploy\.env` con secretos aleatorios, detecta la IP LAN, configura reglas del Firewall para redes privadas, construye los contenedores y registra el inicio automático de Windows.
+
+No compartas el archivo `deploy\.env`: contiene las claves y contraseñas privadas del servidor.
+
+## Acceso
+
+Al terminar, el instalador muestra la dirección LAN detectada:
+
+- Desde el propio PC: `http://127.0.0.1`
+- Desde otro dispositivo de la misma red: `http://IP-LAN-DEL-SERVIDOR`
+- Panel administrativo: `http://IP-LAN-DEL-SERVIDOR:8080`
+
+Sustituye `IP-LAN-DEL-SERVIDOR` por la IP que muestre el instalador. El teléfono Android y el PC servidor deben estar conectados a la misma red local.
+
+## Iniciar, detener y revisar
+
+Desde la carpeta del servidor, en PowerShell como administrador:
+
+```powershell
+.\deploy\scripts\start.ps1
+.\deploy\scripts\stop.ps1
+.\deploy\scripts\health-check.ps1
+```
+
+Para consultar registros:
+
+```powershell
+cd .\deploy
+docker compose --env-file .env logs --tail=100
+```
+
+## Datos y actualizaciones
+
+El estado principal de la aplicación se guarda en el archivo `data/zytalk-db.json` dentro del volumen Docker `zytalk_data`. Las subcarpetas de subidas y respaldos usan sus volúmenes persistentes. **No uses `docker compose down -v` ni borres los volúmenes**, porque eliminarías los datos almacenados.
+
+Para actualizar el servidor, conserva `deploy\.env`, extrae la nueva versión sobre la carpeta existente y vuelve a ejecutar:
+
+```powershell
+cd .\deploy
+docker compose --env-file .env up -d --build
+```
+
+## Alcance actual
+
+El backend guarda el estado de usuarios, conversaciones, sesiones y configuración en su almacén JSON local persistente. PostgreSQL, Redis y MinIO se incluyen en el conjunto de servicios Docker, pero no se debe interpretar que el backend ya ha migrado su almacenamiento principal a PostgreSQL.
