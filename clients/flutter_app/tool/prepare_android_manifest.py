@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare Android LAN permissions, Android TV launcher and Gradle desugaring."""
+"""Prepare Android LAN permissions, Android TV launcher and Gradle settings."""
 from pathlib import Path
 import re
 
@@ -9,7 +9,7 @@ if not manifest.is_file():
     raise SystemExit(f"AndroidManifest.xml no encontrado: {manifest}")
 
 text = manifest.read_text(encoding="utf-8")
-root = re.search(r"<manifest\b[^>]*>", text)
+root = re.search(r"<manifest\\b[^>]*>", text)
 if not root:
     raise SystemExit("No se encontró la etiqueta <manifest>.")
 
@@ -30,9 +30,9 @@ permissions = [
 for line in permissions:
     match = re.search(r'android:name="' + re.escape(line.split('android:name="', 1)[1].split('"', 1)[0]) + r'"', text)
     if not match:
-        text = text[:root.end()] + "\n" + line + text[root.end():]
+        text = text[:root.end()] + "\\n" + line + text[root.end():]
 
-app = re.search(r"<application\b", text)
+app = re.search(r"<application\\b", text)
 if not app:
     raise SystemExit("No se encontró la etiqueta <application>.")
 app_tag_end = text.find(">", app.start())
@@ -52,7 +52,8 @@ if "android.intent.category.LEANBACK_LAUNCHER" not in text:
 
 manifest.write_text(text, encoding="utf-8")
 
-# flutter_local_notifications requires Android core library desugaring.
+# Flutter notifications needs core library desugaring. Some current AndroidX
+# dependencies also require Android API 36 at compile time.
 kts = project / "android" / "app" / "build.gradle.kts"
 groovy = project / "android" / "app" / "build.gradle"
 gradle = kts if kts.is_file() else groovy
@@ -63,14 +64,22 @@ g = gradle.read_text(encoding="utf-8")
 is_kotlin = gradle.suffix == ".kts"
 
 if is_kotlin:
+    sdk_pattern = re.compile(r"(?m)^(\\s*compileSdk\\s*=\\s*)[^\\r\\n]+")
+else:
+    sdk_pattern = re.compile(r"(?m)^(\\s*compileSdk(?:Version)?\\s*[ =]?\\s*)[^\\r\\n]+")
+g, sdk_updates = sdk_pattern.subn(lambda match: match.group(1) + "36", g, count=1)
+if sdk_updates != 1:
+    raise SystemExit("No se pudo establecer compileSdk 36 en el archivo Gradle generado.")
+    
+if is_kotlin:
     if "isCoreLibraryDesugaringEnabled = true" not in g:
-        compile_block = re.search(r"compileOptions\s*\{[^}]*\}", g, flags=re.S)
+        compile_block = re.search(r"compileOptions\\s*\\{[^}]*\\}", g, flags=re.S)
         if compile_block:
             block = compile_block.group(0)
-            block = block[:-1] + "\n        isCoreLibraryDesugaringEnabled = true\n    }"
+            block = block[:-1] + "\\n        isCoreLibraryDesugaringEnabled = true\\n    }"
             g = g[:compile_block.start()] + block + g[compile_block.end():]
         else:
-            android_block = re.search(r"android\s*\{", g)
+            android_block = re.search(r"android\\s*\\{", g)
             if not android_block:
                 raise SystemExit("No se encontró el bloque android en build.gradle.kts.")
             insertion = """
@@ -83,20 +92,20 @@ if is_kotlin:
             g = g[:android_block.end()] + insertion + g[android_block.end():]
 
     if "com.android.tools:desugar_jdk_libs" not in g:
-        dep_block = re.search(r"dependencies\s*\{", g)
+        dep_block = re.search(r"dependencies\\s*\\{", g)
         if not dep_block:
-            g += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+            g += '\\ndependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\\n}\\n'
         else:
-            g = g[:dep_block.end()] + '\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' + g[dep_block.end():]
+            g = g[:dep_block.end()] + '\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")' + g[dep_block.end():]
 else:
     if "coreLibraryDesugaringEnabled true" not in g:
-        compile_block = re.search(r"compileOptions\s*\{[^}]*\}", g, flags=re.S)
+        compile_block = re.search(r"compileOptions\\s*\\{[^}]*\\}", g, flags=re.S)
         if compile_block:
             block = compile_block.group(0)
-            block = block[:-1] + "\n        coreLibraryDesugaringEnabled true\n    }"
+            block = block[:-1] + "\\n        coreLibraryDesugaringEnabled true\\n    }"
             g = g[:compile_block.start()] + block + g[compile_block.end():]
         else:
-            android_block = re.search(r"android\s*\{", g)
+            android_block = re.search(r"android\\s*\\{", g)
             if not android_block:
                 raise SystemExit("No se encontró el bloque android en build.gradle.")
             insertion = """
@@ -109,12 +118,12 @@ else:
             g = g[:android_block.end()] + insertion + g[android_block.end():]
 
     if "com.android.tools:desugar_jdk_libs" not in g:
-        dep_block = re.search(r"dependencies\s*\{", g)
+        dep_block = re.search(r"dependencies\\s*\\{", g)
         if not dep_block:
-            g += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
+            g += "\\ndependencies {\\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\\n}\\n"
         else:
-            g = g[:dep_block.end()] + "\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'" + g[dep_block.end():]
+            g = g[:dep_block.end()] + "\\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'" + g[dep_block.end():]
 
 gradle.write_text(g, encoding="utf-8")
 print(f"Manifest Android preparado: {manifest}")
-print(f"Core library desugaring habilitado en: {gradle}")
+print(f"compileSdk 36 y core library desugaring configurados en: {gradle}")
