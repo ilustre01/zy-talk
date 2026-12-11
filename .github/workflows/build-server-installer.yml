@@ -22,9 +22,7 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: zy-talk-server-installer-\${{ github.ref }}
-  cancel-in-progress: true
+# This installer job can run alongside client builds.
 
 jobs:
   build-server-exe:
