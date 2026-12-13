@@ -191,8 +191,14 @@ jobs:
           $setup = Join-Path $outputDir "ZY-TALK-LOCAL-SERVER-STANDALONE-Setup-1.1.0-x64.exe"
           if (-not (Test-Path $setup)) { throw "No se creó el instalador EXE." }
           if ((Get-Item $setup).Length -lt 10000000) { throw "El EXE es demasiado pequeño y parece incompleto." }
-          $signature = Get-Content -Path $setup -Encoding Byte -TotalCount 2
-          if ($signature[0] -ne 0x4D -or $signature[1] -ne 0x5A) { throw "El instalador no tiene una cabecera EXE válida." }
+          $stream = [System.IO.File]::OpenRead($setup)
+          try {
+            $mz0 = $stream.ReadByte()
+            $mz1 = $stream.ReadByte()
+          } finally {
+            $stream.Dispose()
+          }
+          if ($mz0 -ne 0x4D -or $mz1 -ne 0x5A) { throw "El instalador no tiene una cabecera EXE válida." }
 
       - name: Upload standalone Windows server installer
         uses: actions/upload-artifact@v4
