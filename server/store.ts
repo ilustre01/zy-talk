@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import dotenv from 'dotenv';
+
+const configPath = process.env.ZY_CONFIG_FILE?.trim();
+if (configPath) dotenv.config({ path: configPath });
+else dotenv.config();
 import type {
   AuditLogEntry,
   CallSession,
