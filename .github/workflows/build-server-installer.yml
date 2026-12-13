@@ -48,9 +48,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          npx esbuild server.ts --bundle --platform=node --format=esm --external:vite --outfile=artifacts-server.mjs
+          npx esbuild server.ts --bundle --platform=node --format=cjs --external:vite --outfile=artifacts-server.cjs
           if ($LASTEXITCODE -ne 0) { throw "No se pudo empaquetar el backend." }
-          node --check artifacts-server.mjs
+          node --check artifacts-server.cjs
           if ($LASTEXITCODE -ne 0) { throw "El backend empaquetado no supera la comprobación de sintaxis." }
 
       - name: Assemble self-contained server payload
@@ -68,7 +68,7 @@ jobs:
             Copy-Item -Path $source -Destination $stage -Recurse -Force
           }
 
-          Copy-Item (Join-Path $workspace "artifacts-server.mjs") (Join-Path $stage "server.mjs") -Force
+          Copy-Item (Join-Path $workspace "artifacts-server.cjs") (Join-Path $stage "server.cjs") -Force
           $nodePath = (Get-Command node -ErrorAction Stop).Source
           Copy-Item $nodePath (Join-Path $stage "runtime\node.exe") -Force
 
@@ -127,7 +127,7 @@ jobs:
           $env:ZY_DATA_DIR = $data
           $env:ZY_CONFIG_FILE = Join-Path $data ".env"
           $node = Join-Path $stage "runtime\node.exe"
-          $entry = Join-Path $stage "server.mjs"
+          $entry = Join-Path $stage "server.cjs"
 
           $process = Start-Process -FilePath $node -ArgumentList @($entry) -WorkingDirectory $stage -PassThru -RedirectStandardOutput (Join-Path $logs "stdout.log") -RedirectStandardError (Join-Path $logs "stderr.log")
           try {
