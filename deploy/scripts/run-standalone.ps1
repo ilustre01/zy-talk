@@ -6,7 +6,7 @@ $LogDirectory = Join-Path $DataRoot "logs"
 $DataDirectory = Join-Path $DataRoot "data"
 $ConfigFile = Join-Path $DataRoot ".env"
 $NodeExe = Join-Path $AppRoot "runtime\node.exe"
-$ServerEntry = Join-Path $AppRoot "server.mjs"
+$ServerEntry = Join-Path $AppRoot "server.cjs"
 
 New-Item -ItemType Directory -Force -Path $LogDirectory, $DataDirectory | Out-Null
 $env:NODE_ENV = "production"
