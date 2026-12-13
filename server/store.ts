@@ -48,7 +48,7 @@ export interface DatabaseState {
   services: ServiceNodeStatus[];
 }
 
-export const DATA_DIR = path.resolve(process.cwd(), 'data');
+export const DATA_DIR = path.resolve(process.env.ZY_DATA_DIR?.trim() || path.join(process.cwd(), 'data'));
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads');
 export const BACKUPS_DIR = path.join(DATA_DIR, 'backups');
 const DB_FILE = path.join(DATA_DIR, 'zytalk-db.json');
@@ -297,14 +297,34 @@ function createInitialState(): DatabaseState {
     mdnsServiceName: '_zytalk._tcp.local',
   };
 
-  const services: ServiceNodeStatus[] = [
-    { id: 'srv_api', name: 'Backend API & Socket LAN', role: 'Node.js / Express + WS', status: 'running', port: 3000, uptimeSeconds: 18420 },
-    { id: 'srv_pg', name: 'Base de Datos Local', role: 'PostgreSQL / Almacén Atómico', status: 'running', port: 5432, uptimeSeconds: 18420 },
-    { id: 'srv_redis', name: 'Caché & Presencia', role: 'Redis LAN', status: 'running', port: 6379, uptimeSeconds: 18420 },
-    { id: 'srv_livekit', name: 'Servidor Multimedia', role: 'LiveKit SFU Autohospedado', status: 'running', port: 7880, uptimeSeconds: 18415 },
-    { id: 'srv_coturn', name: 'Relé ICE LAN', role: 'Coturn STUN/TURN Local', status: 'running', port: 3478, uptimeSeconds: 18415 },
-    { id: 'srv_nginx', name: 'Proxy Inverso LAN', role: 'Nginx Local', status: 'running', port: 80, uptimeSeconds: 18420 },
-  ];
+  const standaloneMode = process.env.ZY_STANDALONE === '1';
+  const services: ServiceNodeStatus[] = standaloneMode
+    ? [
+        {
+          id: 'srv_api',
+          name: 'ZY TALK LOCAL Server',
+          role: 'Node.js integrado · Servicio de Windows',
+          status: 'running',
+          port: Number(process.env.PORT || 3000),
+          uptimeSeconds: 0,
+        },
+        {
+          id: 'srv_storage',
+          name: 'Almacenamiento local',
+          role: 'Base JSON · Archivos y copias persistentes',
+          status: 'running',
+          port: 0,
+          uptimeSeconds: 0,
+        },
+      ]
+    : [
+        { id: 'srv_api', name: 'Backend API & Socket LAN', role: 'Node.js / Express + WS', status: 'running', port: 3000, uptimeSeconds: 18420 },
+        { id: 'srv_pg', name: 'Base de Datos Local', role: 'PostgreSQL / Almacén Atómico', status: 'running', port: 5432, uptimeSeconds: 18420 },
+        { id: 'srv_redis', name: 'Caché & Presencia', role: 'Redis LAN', status: 'running', port: 6379, uptimeSeconds: 18420 },
+        { id: 'srv_livekit', name: 'Servidor Multimedia', role: 'LiveKit SFU Autohospedado', status: 'running', port: 7880, uptimeSeconds: 18415 },
+        { id: 'srv_coturn', name: 'Relé ICE LAN', role: 'Coturn STUN/TURN Local', status: 'running', port: 3478, uptimeSeconds: 18415 },
+        { id: 'srv_nginx', name: 'Proxy Inverso LAN', role: 'Proxy inverso LAN', status: 'running', port: 80, uptimeSeconds: 18420 },
+      ];
 
   const auditLogs: AuditLogEntry[] = [
     {
