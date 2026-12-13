@@ -1,11 +1,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import dgram from 'node:dgram';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
-import { createServer as createViteServer } from 'vite';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   checkLoginRateLimit,
@@ -40,9 +40,13 @@ import type {
   StoredFile,
 } from './src/shared/types';
 
-dotenv.config();
+const configPath = process.env.ZY_CONFIG_FILE?.trim();
+if (configPath) dotenv.config({ path: configPath });
+else dotenv.config();
 
 const PORT = Number(process.env.PORT || 3000);
+const ADMIN_PORT = Number(process.env.ADMIN_PORT || 8080);
+const STANDALONE_MODE = process.env.ZY_STANDALONE === '1';
 const DEPLOY_ROOT = path.resolve(process.cwd(), 'deploy');
 const CLIENTS_ROOT = path.resolve(process.cwd(), 'clients');
 
@@ -1554,6 +1558,7 @@ async function startServer() {
 
   // Vite middleware or built SPA static files
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -1568,7 +1573,23 @@ async function startServer() {
   }
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const adminServer = STANDALONE_MODE && ADMIN_PORT !== PORT ? http.createServer(app) : null;
+  const wss = new WebSocketServer({ noServer: true });
+  const httpListeners = adminServer ? [server, adminServer] : [server];
+
+  // Both standalone ports share the same authenticated WebSocket signalling.
+  for (const listener of httpListeners) {
+    listener.on('upgrade', (req, socket, head) => {
+      const requestUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+      if (requestUrl.pathname !== '/ws') {
+        socket.destroy();
+        return;
+      }
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req);
+      });
+    });
+  }
 
   wss.on('connection', (ws, req) => {
     const url = new URL(req.url || '/ws', `http://${req.headers.host || 'localhost'}`);
@@ -1688,6 +1709,37 @@ async function startServer() {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`ZY TALK LOCAL activo en http://0.0.0.0:${PORT} (Modo LAN sin Internet)`);
   });
+
+  if (adminServer) {
+    adminServer.listen(ADMIN_PORT, '0.0.0.0', () => {
+      console.log(`Panel ZY TALK LOCAL disponible en http://0.0.0.0:${ADMIN_PORT}`);
+    });
+  }
+
+  if (STANDALONE_MODE) {
+    const discovery = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    discovery.on('error', (error) => {
+      console.error('Descubrimiento UDP LAN no disponible:', error.message);
+    });
+    discovery.on('message', (message, remote) => {
+      try {
+        const request = JSON.parse(message.toString('utf8')) as { discover?: string };
+        if (request.discover !== 'zytalk-local') return;
+        const settings = store.getState().settings;
+        const response = Buffer.from(JSON.stringify({
+          service: 'zytalk-local',
+          port: PORT,
+          serverName: settings.serverName,
+        }));
+        discovery.send(response, remote.port, remote.address);
+      } catch {
+        // Ignore packets that are not valid discovery requests.
+      }
+    });
+    discovery.bind(41234, '0.0.0.0', () => {
+      console.log('Descubrimiento ZY TALK LAN activo en UDP 41234.');
+    });
+  }
 }
 
 startServer().catch((err) => {
