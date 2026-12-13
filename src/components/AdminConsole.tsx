@@ -642,38 +642,42 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           {svc.role} · Puerto {svc.port}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await api.adminControlService(svc.id, 'start');
-                            await loadAllAdminData();
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#161D1A] text-[#22C55E] cursor-pointer"
-                        >
-                          <Play className="w-3 h-3" /> Iniciar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await api.adminControlService(svc.id, 'restart');
-                            await loadAllAdminData();
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#161D1A] text-white cursor-pointer"
-                        >
-                          <RotateCcw className="w-3 h-3" /> Reiniciar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await api.adminControlService(svc.id, 'stop');
-                            await loadAllAdminData();
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#161D1A] text-red-400 cursor-pointer"
-                        >
-                          <Square className="w-3 h-3" /> Detener
-                        </button>
-                      </div>
+                      {svc.id !== 'srv_api' && svc.id !== 'srv_storage' ? (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.adminControlService(svc.id, 'start');
+                              await loadAllAdminData();
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#161D1A] text-[#22C55E] cursor-pointer"
+                          >
+                            <Play className="w-3 h-3" /> Iniciar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.adminControlService(svc.id, 'restart');
+                              await loadAllAdminData();
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#161D1A] text-white cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" /> Reiniciar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.adminControlService(svc.id, 'stop');
+                              await loadAllAdminData();
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#161D1A] text-red-400 cursor-pointer"
+                          >
+                            <Square className="w-3 h-3" /> Detener
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-[#8B9A92]">Administrado por Windows</span>
+                      )}
                     </div>
                   ))}
                 </div>
