@@ -12,7 +12,7 @@ $NodeExe = Join-Path $AppRoot "runtime\node.exe"
 
 Write-Host "=== ZY TALK LOCAL — Instalación independiente ===" -ForegroundColor Green
 if (-not (Test-Path $NodeExe)) { throw "No se encuentra el runtime Node.js incluido en el instalador." }
-if (-not (Test-Path (Join-Path $AppRoot "server.mjs"))) { throw "No se encuentra el servidor compilado." }
+if (-not (Test-Path (Join-Path $AppRoot "server.cjs"))) { throw "No se encuentra el servidor compilado." }
 if (-not (Test-Path (Join-Path $AppRoot "dist\index.html"))) { throw "No se encuentra la interfaz web compilada." }
 
 New-Item -ItemType Directory -Force -Path $DataRoot, $LogRoot | Out-Null
