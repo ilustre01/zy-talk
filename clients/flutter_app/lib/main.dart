@@ -34,7 +34,7 @@ class AdaptiveEntryRouter extends StatefulWidget {
 }
 
 class _AdaptiveEntryRouterState extends State<AdaptiveEntryRouter> {
-  final TextEditingController _ipController = TextEditingController(text: 'http://192.168.1.100');
+  final TextEditingController _ipController = TextEditingController(text: 'http://192.168.1.100:3000');
   final LanDiscoveryService _discovery = LanDiscoveryService();
   List<DiscoveredLanServer> _servers = [];
   bool _scanning = false;
