@@ -377,7 +377,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         <div>
                           <p className="text-white font-medium">{svc.name}</p>
                           <p className="text-[#8B9A92]">
-                            {svc.role} · Puerto {svc.port}
+                            {svc.role}{svc.port > 0 ? ` · Puerto ${svc.port}` : ''}
                           </p>
                         </div>
                         <span
