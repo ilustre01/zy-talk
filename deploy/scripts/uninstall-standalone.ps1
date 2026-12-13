@@ -11,7 +11,7 @@ Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction Silent
 
 if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
     Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.ExecutablePath -eq $NodeExe -and $_.CommandLine -like "*server.mjs*" } |
+        Where-Object { $_.ExecutablePath -eq $NodeExe -and $_.CommandLine -like "*server.cjs*" } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
