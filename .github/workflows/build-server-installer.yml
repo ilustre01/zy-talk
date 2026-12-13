@@ -1,4 +1,4 @@
-# Dedicated workflow: builds only the server installer, without rebuilding the Android or desktop clients.
+# Dedicated build for the no-Docker Windows server installer.
 name: Build ZY TALK LOCAL Server EXE
 
 on:
@@ -7,10 +7,11 @@ on:
     branches:
       - main
     paths:
-      - "deploy/**"
-      - "server/**"
       - "server.ts"
+      - "server/**"
       - "src/**"
+      - "deploy/**"
+      - "clients/flutter_app/lib/services/lan_discovery_service.dart"
       - "package.json"
       - "index.html"
       - "vite.config.ts"
@@ -22,110 +23,181 @@ on:
 permissions:
   contents: read
 
-# This installer job can run alongside client builds.
-
 jobs:
   build-server-exe:
-    name: Build Windows server installer EXE
+    name: Build and test standalone Windows server EXE
     runs-on: windows-2022
     steps:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Set up embedded Node.js runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+
+      - name: Install project dependencies
+        shell: pwsh
+        run: npm install --no-audit --no-fund
+
+      - name: Build production web interface
+        shell: pwsh
+        run: npm run build
+
+      - name: Bundle backend into a standalone JavaScript entry
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          npx esbuild server.ts --bundle --platform=node --format=esm --external:vite --outfile=artifacts-server.mjs
+          if ($LASTEXITCODE -ne 0) { throw "No se pudo empaquetar el backend." }
+          node --check artifacts-server.mjs
+          if ($LASTEXITCODE -ne 0) { throw "El backend empaquetado no supera la comprobación de sintaxis." }
+
+      - name: Assemble self-contained server payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $workspace = $env:GITHUB_WORKSPACE
+          $stage = Join-Path $env:RUNNER_TEMP "ZY-TALK-LOCAL-STANDALONE"
+          $outputDir = Join-Path $workspace "artifacts"
+          New-Item -ItemType Directory -Force -Path $stage, $outputDir, (Join-Path $stage "runtime") | Out-Null
+
+          foreach ($item in @("dist", "deploy", "clients", "src")) {
+            $source = Join-Path $workspace $item
+            if (-not (Test-Path $source)) { throw "Falta el componente requerido: $item" }
+            Copy-Item -Path $source -Destination $stage -Recurse -Force
+          }
+
+          Copy-Item (Join-Path $workspace "artifacts-server.mjs") (Join-Path $stage "server.mjs") -Force
+          $nodePath = (Get-Command node -ErrorAction Stop).Source
+          Copy-Item $nodePath (Join-Path $stage "runtime\node.exe") -Force
+
+          @'
+          ZY TALK LOCAL SERVER STANDALONE — WINDOWS x64
+          
+          Este instalador funciona SIN Docker Desktop, SIN XAMPP y SIN una instalación
+          externa de Node.js. El runtime de Node.js y el backend ya vienen incluidos.
+          
+          INSTALACIÓN
+          1. Ejecuta el instalador como administrador.
+          2. Completa el asistente.
+          3. El programa crea su configuración y secretos, prepara el Firewall privado
+             e inicia el servidor como tarea automática de Windows.
+          
+          ACCESO
+          Aplicación y API: http://IP-DEL-PC-SERVIDOR:3000
+          Panel administrativo: http://IP-DEL-PC-SERVIDOR:8080
+          En este PC: http://127.0.0.1:3000
+          
+          RED LOCAL
+          Conecta los móviles, tablets y PC a la misma red. El aislamiento de clientes
+          Wi-Fi del router debe estar desactivado para que se comuniquen entre sí.
+          La detección automática utiliza UDP local en el puerto 41234.
+          
+          DATOS
+          Cuentas, conversaciones, sesiones, archivos y copias se guardan fuera de
+          Archivos de programa, en:
+          C:\ProgramData\ZY TALK LOCAL\
+          Esta carpeta se conserva al actualizar o desinstalar.
+          
+          REGISTROS
+          C:\ProgramData\ZY TALK LOCAL\logs\server.log
+          
+          NOTA TÉCNICA
+          Las llamadas web usan señalización WebSocket y conexión WebRTC directa entre
+          dispositivos de la LAN. El rendimiento de llamadas depende de la red local,
+          del navegador y del número de participantes. Las funciones Flutter/Android
+          deben validarse por separado en dispositivos reales.
+          '@ | Set-Content -Path (Join-Path $stage "LEEME-INSTALACION.txt") -Encoding UTF8
+
+      - name: Test standalone server and LAN discovery
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $workspace = $env:GITHUB_WORKSPACE
+          $stage = Join-Path $env:RUNNER_TEMP "ZY-TALK-LOCAL-STANDALONE"
+          $data = Join-Path $env:RUNNER_TEMP "zytalk-standalone-test-data"
+          $logs = Join-Path $env:RUNNER_TEMP "zytalk-standalone-test-logs"
+          New-Item -ItemType Directory -Force -Path $data, $logs | Out-Null
+          "ZY_TOKEN_SECRET=standalone-ci-validation-secret-0123456789abcdef" | Set-Content (Join-Path $data ".env")
+          $env:NODE_ENV = "production"
+          $env:ZY_STANDALONE = "1"
+          $env:PORT = "3000"
+          $env:ADMIN_PORT = "8080"
+          $env:ZY_DATA_DIR = $data
+          $env:ZY_CONFIG_FILE = Join-Path $data ".env"
+          $node = Join-Path $stage "runtime\node.exe"
+          $entry = Join-Path $stage "server.mjs"
+
+          $process = Start-Process -FilePath $node -ArgumentList @($entry) -WorkingDirectory $stage -PassThru -RedirectStandardOutput (Join-Path $logs "stdout.log") -RedirectStandardError (Join-Path $logs "stderr.log")
+          try {
+            $ready = $false
+            for ($attempt = 1; $attempt -le 40; $attempt++) {
+              if ($process.HasExited) {
+                Get-Content (Join-Path $logs "stdout.log") -ErrorAction SilentlyContinue
+                Get-Content (Join-Path $logs "stderr.log") -ErrorAction SilentlyContinue
+                throw "El proceso standalone terminó antes de responder."
+              }
+              try {
+                $main = Invoke-RestMethod -Uri "http://127.0.0.1:3000/api/server/info" -TimeoutSec 2
+                $admin = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/server/info" -TimeoutSec 2
+                if ($main -and $admin) { $ready = $true; break }
+              } catch {}
+              Start-Sleep -Seconds 2
+            }
+            if (-not $ready) {
+              Get-Content (Join-Path $logs "stdout.log") -ErrorAction SilentlyContinue
+              Get-Content (Join-Path $logs "stderr.log") -ErrorAction SilentlyContinue
+              throw "El servidor no respondió en los puertos 3000 y 8080."
+            }
+
+            $udp = New-Object System.Net.Sockets.UdpClient
+            try {
+              $udp.Client.ReceiveTimeout = 4000
+              $packet = [System.Text.Encoding]::UTF8.GetBytes('{"discover":"zytalk-local"}')
+              [void]$udp.Send($packet, $packet.Length, "127.0.0.1", 41234)
+              $remote = New-Object System.Net.IPEndPoint([System.Net.IPAddress]::Any, 0)
+              $bytes = $udp.Receive([ref]$remote)
+              $discovery = [System.Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+              if ($discovery.service -ne "zytalk-local") { throw "La respuesta UDP de descubrimiento no es válida." }
+            } finally {
+              $udp.Dispose()
+            }
+            Write-Host "Servidor HTTP, panel secundario y descubrimiento UDP verificados correctamente." -ForegroundColor Green
+          }
+          finally {
+            if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+          }
+
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --yes --no-progress
 
-      - name: Assemble server installer payload
+      - name: Compile single-file Windows installer
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $workspace = $env:GITHUB_WORKSPACE
-          $stage = Join-Path $env:RUNNER_TEMP "ZY-TALK-LOCAL-SERVER"
+          $stage = Join-Path $env:RUNNER_TEMP "ZY-TALK-LOCAL-STANDALONE"
           $outputDir = Join-Path $workspace "artifacts"
-          New-Item -ItemType Directory -Force -Path $stage, $outputDir | Out-Null
-
-          $items = @("package.json", "server.ts", "server", "src", "deploy", "clients", "index.html", "vite.config.ts", "tsconfig.json", "metadata.json", ".env.example")
-          foreach ($item in $items) {
-            $source = Join-Path $workspace $item
-            if (-not (Test-Path $source)) {
-              throw "Falta un componente del servidor: $item"
-            }
-            Copy-Item -Path $source -Destination $stage -Recurse -Force
-          }
-
-          @'
-          ZY TALK LOCAL SERVER — INSTALADOR WINDOWS
-          
-          Este EXE instala el servidor local, configura el Firewall, genera secretos,
-          detecta la IP LAN e inicia los servicios. También registra el inicio automático
-          de Windows y crea accesos directos para abrir la aplicación y el panel.
-          
-          REQUISITO DEL SISTEMA
-          Docker Desktop para Windows debe estar instalado con WSL 2 y abierto antes
-          de instalar. El motor de Docker debe aparecer como iniciado. Docker Desktop
-          no se incluye dentro del instalador porque es un componente independiente.
-          No requiere XAMPP ni MySQL de XAMPP.
-          
-          INSTALACIÓN
-          1. Ejecuta este EXE como administrador.
-          2. Sigue los pasos del asistente.
-          3. El instalador configura e inicia automáticamente ZY TALK LOCAL.
-          
-          ACCESO
-          En el PC servidor: http://127.0.0.1
-          Desde otros equipos de la misma red: http://IP-LAN-DEL-SERVIDOR
-          Panel administrativo: http://IP-LAN-DEL-SERVIDOR:8080
-          
-          DATOS Y DESINSTALACIÓN
-          La base de datos principal, los archivos y las copias se guardan en volúmenes
-          persistentes de Docker. Al desinstalar, el servidor se detiene y se elimina
-          el inicio automático, pero los volúmenes de datos no se borran.
-          
-          REGISTRO DE INSTALACIÓN
-          C:\ProgramData\ZY TALK LOCAL Server\logs\instalacion.log
-          '@ | Set-Content -Path (Join-Path $stage "LEEME-INSTALACION.txt") -Encoding UTF8
-
-      - name: Compile server EXE installer
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $workspace = $env:GITHUB_WORKSPACE
-          $stage = Join-Path $env:RUNNER_TEMP "ZY-TALK-LOCAL-SERVER"
-          $outputDir = Join-Path $workspace "artifacts"
-          $issFile = Join-Path $workspace "deploy/windows/zytalk-server.iss"
-
+          $issFile = Join-Path $workspace "deploy/windows/zytalk-standalone.iss"
           $programFilesX86 = [Environment]::GetFolderPath("ProgramFilesX86")
-          $programFiles = [Environment]::GetFolderPath("ProgramFiles")
-          $isccPath = Join-Path $programFilesX86 "Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $isccPath)) {
-            $isccPath = Join-Path $programFiles "Inno Setup 6\ISCC.exe"
-          }
-          if (-not (Test-Path $isccPath)) {
-            $isccCommand = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
-            if ($isccCommand) { $isccPath = $isccCommand.Source }
-          }
-          if (-not (Test-Path $isccPath)) {
-            throw "No se encontró ISCC.exe en la instalación de Inno Setup."
-          }
+          $iscc = Join-Path $programFilesX86 "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "No se encontró Inno Setup Compiler: $iscc" }
 
-          & $isccPath "/DSourceDir=$stage" "/DOutputDir=$outputDir" "/DAppVersion=1.0.0" $issFile
-          if ($LASTEXITCODE -ne 0) {
-            throw "La compilación del instalador del servidor falló con código $LASTEXITCODE."
-          }
+          & $iscc "/DSourceDir=$stage" "/DOutputDir=$outputDir" "/DAppVersion=1.1.0" $issFile
+          if ($LASTEXITCODE -ne 0) { throw "La compilación del instalador falló con código $LASTEXITCODE." }
 
-          $setup = Join-Path $outputDir "ZY-TALK-LOCAL-SERVER-Setup-1.0.0-x64.exe"
-          if (-not (Test-Path $setup)) {
-            throw "No se generó el EXE del servidor."
-          }
-          if ((Get-Item $setup).Length -lt 1000000) {
-            throw "El EXE del servidor parece incompleto."
-          }
+          $setup = Join-Path $outputDir "ZY-TALK-LOCAL-SERVER-STANDALONE-Setup-1.1.0-x64.exe"
+          if (-not (Test-Path $setup)) { throw "No se creó el instalador EXE." }
+          if ((Get-Item $setup).Length -lt 10000000) { throw "El EXE es demasiado pequeño y parece incompleto." }
+          $signature = Get-Content -Path $setup -Encoding Byte -TotalCount 2
+          if ($signature[0] -ne 0x4D -or $signature[1] -ne 0x5A) { throw "El instalador no tiene una cabecera EXE válida." }
 
-      - name: Upload server EXE installer
+      - name: Upload standalone Windows server installer
         uses: actions/upload-artifact@v4
         with:
-          name: zy-talk-windows-server-installer
-          path: artifacts/ZY-TALK-LOCAL-SERVER-Setup-1.0.0-x64.exe
+          name: zy-talk-windows-server-standalone
+          path: artifacts/ZY-TALK-LOCAL-SERVER-STANDALONE-Setup-1.1.0-x64.exe
           if-no-files-found: error
           retention-days: 30
