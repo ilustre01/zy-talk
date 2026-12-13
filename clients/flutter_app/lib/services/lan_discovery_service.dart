@@ -47,7 +47,8 @@ class LanDiscoveryService {
     } finally {
       client.stop();
     }
-    return results;
+    if (results.isNotEmpty) return results;
+    return discoverUdpBroadcast();
   }
 
   /// Alternativa UDP broadcast en subred local cuando mDNS está filtrado por el router.
